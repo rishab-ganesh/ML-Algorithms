@@ -1,0 +1,143 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>SVM</title>
+</head>
+<body>
+    <h2>Support Vector Machine</h2>
+
+    <canvas id="canvas" width="600" height="400" style="border:1px solid black"></canvas>
+
+    <br>
+
+    <button onclick="setclass(0)">Class 0</button>
+    <button onclick="setclass(1)">Class 1</button>
+    <button onclick="train()">Train SVM</button>
+    <button onclick="reset()">Reset</button>
+
+    <p>Learning rate: <input id="lr" type="number" value="0.001" step="0.001"></p>
+    <p>C: <input id="c" type="number" value="1" step="0.1"></p>
+    <p>Epochs: <input id="epochs" type="number" value="1000"></p>
+
+    <p id="result"></p>
+
+    <script>
+        const canvas = document.getElementById("canvas")
+        const ctx = canvas.getContext("2d")
+
+        let points = []
+        let labels = []
+        let cls = 0
+        let w = null
+        let b = null
+
+        function setclass(v) {
+            cls = v
+        }
+
+        canvas.onclick = function(e) {
+            const r = canvas.getBoundingClientRect()
+            const x = e.clientX - r.left
+            const y = e.clientY - r.top
+
+            points.push([
+                (x - 300) / 100,
+                (200 - y) / 100
+            ])
+
+            labels.push(cls)
+            draw()
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, 600, 400)
+
+            if (w) {
+                ctx.strokeStyle = "black"
+                ctx.lineWidth = 2
+
+                function line(offset, color, dash) {
+                    ctx.strokeStyle = color
+                    ctx.setLineDash(dash)
+                    ctx.beginPath()
+
+                    let found = false
+
+                    for (let x = 0; x <= 600; x++) {
+                        const px = (x - 300) / 100
+
+                        if (Math.abs(w[1]) < 1e-10) {
+                            if (Math.abs(w[0]) < 1e-10) return
+                            const py = (offset - w[0] * px) / w[1]
+                            continue
+                        }
+
+                        const py = (offset - w[0] * px) / w[1]
+                        const cy = 200 - py * 100
+
+                        if (!found) {
+                            ctx.moveTo(x, cy)
+                            found = true
+                        } else {
+                            ctx.lineTo(x, cy)
+                        }
+                    }
+
+                    ctx.stroke()
+                    ctx.setLineDash([])
+                }
+
+                line(-b, "black", [])
+                line(1 - b, "gray", [5, 5])
+                line(-1 - b, "gray", [5, 5])
+            }
+
+            for (let i = 0; i < points.length; i++) {
+                const x = 300 + points[i][0] * 100
+                const y = 200 - points[i][1] * 100
+
+                ctx.beginPath()
+                ctx.arc(x, y, 6, 0, Math.PI * 2)
+                ctx.fillStyle = labels[i] === 0 ? "blue" : "red"
+                ctx.fill()
+            }
+        }
+
+        async function train() {
+            const res = await fetch("/train", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    points: points,
+                    labels: labels,
+                    lr: Number(document.getElementById("lr").value),
+                    c: Number(document.getElementById("c").value),
+                    epochs: Number(document.getElementById("epochs").value)
+                })
+            })
+
+            const data = await res.json()
+
+            w = data.w
+            b = data.b
+
+            document.getElementById("result").innerText =
+                "w: " + w + " | b: " + b.toFixed(4)
+
+            draw()
+        }
+
+        function reset() {
+            points = []
+            labels = []
+            w = null
+            b = null
+            document.getElementById("result").innerText = ""
+            draw()
+        }
+
+        draw()
+    </script>
+</body>
+</html>
