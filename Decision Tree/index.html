@@ -1,0 +1,121 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Decision Tree</title>
+</head>
+<body>
+    <h2>Decision Tree Classifier</h2>
+
+    <label>Maximum depth:</label>
+    <input type="number" id="depth" value="5" min="1" max="15">
+
+    <label>Minimum samples split:</label>
+    <input type="number" id="minimum" value="2" min="2">
+
+    <button onclick="train()">Train</button>
+
+    <p id="info">Train the model to begin.</p>
+
+    <canvas id="plot" width="600" height="600"></canvas>
+
+    <p id="result">Click on the plot to classify a point.</p>
+
+    <script>
+        const canvas = document.getElementById("plot")
+        const ctx = canvas.getContext("2d")
+
+        let points = []
+        let labels = []
+        let grid = []
+        let selected = null
+
+        const colors = ["#ff7777", "#77aaff", "#77cc88"]
+
+        function train() {
+            fetch("/train", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    depth: Number(document.getElementById("depth").value),
+                    minimum: Number(document.getElementById("minimum").value)
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                points = data.points
+                labels = data.labels
+                grid = data.grid
+                selected = null
+
+                document.getElementById("info").innerText =
+                    "Nodes: " + data.nodes + " | Leaves: " + data.leaves
+
+                draw()
+            })
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, 600, 600)
+
+            const cell = 600 / 80
+
+            for (let i = 0; i < 80; i++) {
+                for (let j = 0; j < 80; j++) {
+                    ctx.fillStyle = colors[grid[i][j]]
+                    ctx.globalAlpha = 0.25
+                    ctx.fillRect(j * cell, (79 - i) * cell, cell + 1, cell + 1)
+                }
+            }
+
+            ctx.globalAlpha = 1
+
+            for (let i = 0; i < points.length; i++) {
+                const px = (points[i][0] + 4) / 8 * 600
+                const py = (4 - points[i][1]) / 8 * 600
+
+                ctx.beginPath()
+                ctx.arc(px, py, 4, 0, Math.PI * 2)
+                ctx.fillStyle = colors[labels[i]]
+                ctx.fill()
+            }
+
+            if (selected) {
+                const px = (selected[0] + 4) / 8 * 600
+                const py = (4 - selected[1]) / 8 * 600
+
+                ctx.beginPath()
+                ctx.arc(px, py, 8, 0, Math.PI * 2)
+                ctx.strokeStyle = "black"
+                ctx.lineWidth = 3
+                ctx.stroke()
+            }
+        }
+
+        canvas.addEventListener("click", function(e) {
+            const rect = canvas.getBoundingClientRect()
+
+            const px = (e.clientX - rect.left) / rect.width * 600
+            const py = (e.clientY - rect.top) / rect.height * 600
+
+            const x = px / 600 * 8 - 4
+            const y = 4 - py / 600 * 8
+
+            selected = [x, y]
+
+            fetch("/predict", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({point: selected})
+            })
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById("result").innerText =
+                    "Point: (" + x.toFixed(2) + ", " + y.toFixed(2) +
+                    ") | Predicted class: " + data.prediction
+                draw()
+            })
+        })
+    </script>
+</body>
+</html>
