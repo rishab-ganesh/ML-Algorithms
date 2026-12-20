@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Logistic Regression</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 12px;color:#111;line-height:1.5}
+canvas{border:1px solid #999;background:#fafafa;display:block;margin:12px 0;max-width:100%}
+button,input,select,textarea{font-size:14px;margin:2px 4px 2px 0}
+pre{background:#f1f5f9;padding:8px;white-space:pre-wrap}
+table{border-collapse:collapse;font-size:13px}
+td,th{border:1px solid #ccc;padding:4px 10px;text-align:center}</style>
+</head>
+<body>
+<h2>Logistic Regression</h2>
+<p>Batch gradient descent on the cross entropy loss. Features are standardized before training.</p>
+<label>x rows (one sample per line)<br><textarea id="xs" rows="8" cols="20">1, 1
+2, 1
+2, 2
+3, 2
+6, 5
+7, 5
+7, 7
+8, 6</textarea></label><br>
+<label>y labels (0 or 1)<br><input id="ys" value="0, 0, 0, 0, 1, 1, 1, 1" size="30"></label><br>
+<label>learning rate <input id="lr" type="number" value="0.1" step="any" min="0"></label>
+<label>epochs <input id="ep" type="number" value="1000" min="1" max="100000"></label><br>
+<button id="go">Train</button>
+<label>Predict x <input id="q" value="5, 4" size="10"></label>
+<button id="pr">Predict</button>
+<canvas id="c" width="600" height="400"></canvas>
+<pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $("c");
+const g = cv.getContext("2d");
+let mod = null;
+let data = null;
+
+function nums(s) {
+  const t = s.split(",").map(a => a.trim());
+  if (t.some(a => a === "")) throw new Error("empty value in list");
+  const v = t.map(Number);
+  if (v.some(a => !Number.isFinite(a))) throw new Error("values must be numbers");
+  return v;
+}
+
+function mean(a) {
+  return a.reduce((s, v) => s + v, 0) / a.length;
+}
+
+function sig(z) {
+  return 1 / (1 + Math.exp(-Math.max(-500, Math.min(500, z))));
+}
+
+function dot(a, b) {
+  return a.reduce((s, v, i) => s + v * b[i], 0);
+}
+
+function loss(y, p) {
+  const e = 1e-15;
+  return -mean(y.map((t, i) => {
+    const q = Math.min(1 - e, Math.max(e, p[i]));
+    return t * Math.log(q) + (1 - t) * Math.log(1 - q);
+  }));
+}
+
+function check(x, y) {
+  if (x.length === 0 || x.length !== y.length) throw new Error("x and y must have equal non-zero length");
+  if (x.some(r => r.length !== x[0].length)) throw new Error("every row needs the same number of features");
+  if (y.some(a => a !== 0 && a !== 1)) throw new Error("labels must be 0 or 1");
+  if (!y.includes(0) || !y.includes(1)) throw new Error("both classes are required");
+}
+
+function fit(x, y, lr, ep) {
+  check(x, y);
+  if (!(lr > 0) || !Number.isInteger(ep) || ep < 1 || ep > 100000) throw new Error("invalid learning rate or epochs");
+  const n = x.length;
+  const d = x[0].length;
+  const mu = [];
+  const sd = [];
+  for (let j = 0; j < d; j++) {
+    const c = x.map(r => r[j]);
+    mu.push(mean(c));
+    sd.push(Math.sqrt(mean(c.map(a => (a - mu[j]) ** 2))) || 1);
+  }
+  const z = x.map(r => r.map((a, j) => (a - mu[j]) / sd[j]));
+  let w = new Array(d).fill(0);
+  let b = 0;
+  const h = [];
+  for (let e = 0; e < ep; e++) {
+    const p = z.map(r => sig(dot(r, w) + b));
+    h.push(loss(y, p));
+    const gw = new Array(d).fill(0);
+    let gb = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < d; j++) gw[j] += (p[i] - y[i]) * z[i][j] / n;
+      gb += (p[i] - y[i]) / n;
+    }
+    w = w.map((a, j) => a - lr * gw[j]);
+    b -= lr * gb;
+  }
+  w = w.map((a, j) => a / sd[j]);
+  b -= dot(w, mu);
+  return {w: w, b: b, h: h};
+}
+
+function proba(m, x) {
+  return sig(dot(m.w, x) + m.b);
+}
+
+function draw() {
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (!mod || data.x[0].length !== 2) return;
+  const xs = data.x.map(r => r[0]);
+  const ys = data.x.map(r => r[1]);
+  const x0 = Math.min(...xs) - 1;
+  const x1 = Math.max(...xs) + 1;
+  const y0 = Math.min(...ys) - 1;
+  const y1 = Math.max(...ys) + 1;
+  const px = x => 40 + (x - x0) / (x1 - x0) * (cv.width - 60);
+  const py = y => cv.height - 30 - (y - y0) / (y1 - y0) * (cv.height - 50);
+  g.strokeStyle = "#888";
+  g.beginPath();
+  g.moveTo(40, 10);
+  g.lineTo(40, cv.height - 30);
+  g.lineTo(cv.width - 10, cv.height - 30);
+  g.stroke();
+  const w = mod.w;
+  g.strokeStyle = "#000";
+  g.lineWidth = 2;
+  g.beginPath();
+  if (Math.abs(w[1]) > 1e-12) {
+    g.moveTo(px(x0), py(-(w[0] * x0 + mod.b) / w[1]));
+    g.lineTo(px(x1), py(-(w[0] * x1 + mod.b) / w[1]));
+  } else if (Math.abs(w[0]) > 1e-12) {
+    g.moveTo(px(-mod.b / w[0]), py(y0));
+    g.lineTo(px(-mod.b / w[0]), py(y1));
+  }
+  g.stroke();
+  g.lineWidth = 1;
+  data.x.forEach((r, i) => {
+    g.fillStyle = data.y[i] ? "#dc2626" : "#2563eb";
+    g.beginPath();
+    g.arc(px(r[0]), py(r[1]), 5, 0, 2 * Math.PI);
+    g.fill();
+  });
+}
+
+function train() {
+  try {
+    const x = $("xs").value.trim().split("\n").map(nums);
+    const y = nums($("ys").value);
+    const m = fit(x, y, Number($("lr").value), Number($("ep").value));
+    const acc = mean(x.map((r, i) => (proba(m, r) >= 0.5 ? 1 : 0) === y[i] ? 1 : 0));
+    mod = m;
+    data = {x: x, y: y};
+    $("out").textContent =
+      "weights = " + m.w.map(a => a.toFixed(4)).join(", ") + "\n" +
+      "bias = " + m.b.toFixed(4) + "\n" +
+      "loss = " + m.h[0].toFixed(4) + " -> " + m.h[m.h.length - 1].toFixed(4) + "\n" +
+      "accuracy = " + (acc * 100).toFixed(1) + "%";
+    draw();
+  } catch (e) {
+    mod = null;
+    draw();
+    $("out").textContent = "error: " + e.message;
+  }
+}
+
+function predict() {
+  if (!mod) {
+    $("out").textContent = "error: train the model first";
+    return;
+  }
+  try {
+    const q = nums($("q").value);
+    if (q.length !== mod.w.length) throw new Error("expected " + mod.w.length + " features");
+    const p = proba(mod, q);
+    $("out").textContent += "\nx = [" + q.join(", ") + "] -> probability " + p.toFixed(4) + ", class " + (p >= 0.5 ? 1 : 0);
+  } catch (e) {
+    $("out").textContent += "\nerror: " + e.message;
+  }
+}
+
+$("go").onclick = train;
+$("pr").onclick = predict;
+train();
+</script>
+</body>
+</html>

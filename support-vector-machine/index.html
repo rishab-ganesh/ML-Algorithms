@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Support Vector Machine</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 12px;color:#111;line-height:1.5}
+canvas{border:1px solid #999;background:#fafafa;display:block;margin:12px 0;max-width:100%}
+button,input,select,textarea{font-size:14px;margin:2px 4px 2px 0}
+pre{background:#f1f5f9;padding:8px;white-space:pre-wrap}
+table{border-collapse:collapse;font-size:13px}
+td,th{border:1px solid #ccc;padding:4px 10px;text-align:center}</style>
+</head>
+<body>
+<h2>Support Vector Machine</h2>
+<p>Linear soft margin SVM trained by sub-gradient descent on 0.5 * |w|^2 + c * sum of hinge losses. Click the plot to add points.</p>
+<button id="c0">Add class 0 (blue)</button>
+<button id="c1">Add class 1 (red)</button>
+<button id="sample">Sample data</button>
+<button id="reset">Reset</button><br>
+<label>learning rate <input id="lr" type="number" value="0.001" step="any" min="0"></label>
+<label>c <input id="c" type="number" value="1" step="any" min="0"></label>
+<label>epochs <input id="ep" type="number" value="1000" min="1" max="100000"></label>
+<button id="go">Train</button>
+<canvas id="cv" width="600" height="400"></canvas>
+<pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $("cv");
+const g = cv.getContext("2d");
+let pts = [];
+let lab = [];
+let cls = 0;
+let mod = null;
+
+function rng(s) {
+  return function () {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function gauss(r) {
+  return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+}
+
+function fit(x, y, lr, c, ep) {
+  if (x.length < 2 || !y.includes(0) || !y.includes(1)) throw new Error("add points from both classes");
+  if (!(lr > 0) || !(c > 0) || !Number.isInteger(ep) || ep < 1 || ep > 100000) throw new Error("invalid learning rate, c or epochs");
+  const t = y.map(a => a === 0 ? -1 : 1);
+  let w = [0, 0];
+  let b = 0;
+  for (let e = 0; e < ep; e++) {
+    let sx = 0;
+    let sy = 0;
+    let st = 0;
+    for (let i = 0; i < x.length; i++) {
+      if (t[i] * (w[0] * x[i][0] + w[1] * x[i][1] + b) < 1) {
+        sx += t[i] * x[i][0];
+        sy += t[i] * x[i][1];
+        st += t[i];
+      }
+    }
+    w = [w[0] - lr * (w[0] - c * sx), w[1] - lr * (w[1] - c * sy)];
+    b -= lr * (-c * st);
+  }
+  return {w: w, b: b};
+}
+
+const px = x => 300 + x * 100;
+const py = y => 200 - y * 100;
+
+function edge(k, color, dash) {
+  const w = mod.w;
+  g.strokeStyle = color;
+  g.setLineDash(dash);
+  g.lineWidth = 2;
+  g.beginPath();
+  if (Math.abs(w[1]) > 1e-9) {
+    g.moveTo(0, py((k - mod.b - w[0] * -3) / w[1]));
+    g.lineTo(600, py((k - mod.b - w[0] * 3) / w[1]));
+  } else if (Math.abs(w[0]) > 1e-9) {
+    g.moveTo(px((k - mod.b) / w[0]), 0);
+    g.lineTo(px((k - mod.b) / w[0]), 400);
+  }
+  g.stroke();
+  g.setLineDash([]);
+  g.lineWidth = 1;
+}
+
+function draw() {
+  g.clearRect(0, 0, 600, 400);
+  if (mod) {
+    edge(0, "#000", []);
+    edge(1, "#888", [5, 5]);
+    edge(-1, "#888", [5, 5]);
+  }
+  pts.forEach((p, i) => {
+    g.fillStyle = lab[i] === 0 ? "#2563eb" : "#dc2626";
+    g.beginPath();
+    g.arc(px(p[0]), py(p[1]), 6, 0, 2 * Math.PI);
+    g.fill();
+  });
+}
+
+function train() {
+  try {
+    mod = fit(pts, lab, Number($("lr").value), Number($("c").value), Number($("ep").value));
+    const ok = pts.filter((p, i) => (mod.w[0] * p[0] + mod.w[1] * p[1] + mod.b >= 0 ? 1 : 0) === lab[i]).length;
+    const n = Math.hypot(mod.w[0], mod.w[1]);
+    $("out").textContent =
+      "w = [" + mod.w.map(a => a.toFixed(4)).join(", ") + "]\nb = " + mod.b.toFixed(4) +
+      "\naccuracy = " + (ok / pts.length * 100).toFixed(1) + "%" +
+      "\nmargin width = " + (n > 0 ? (2 / n).toFixed(4) : "infinite");
+  } catch (e) {
+    mod = null;
+    $("out").textContent = "error: " + e.message;
+  }
+  draw();
+}
+
+function reset() {
+  pts = [];
+  lab = [];
+  mod = null;
+  $("out").textContent = "";
+  draw();
+}
+
+function sample() {
+  reset();
+  const r = rng(7);
+  for (let i = 0; i < 12; i++) {
+    pts.push([-1 + 0.35 * gauss(r), 0.5 + 0.35 * gauss(r)]);
+    lab.push(0);
+    pts.push([1 + 0.35 * gauss(r), -0.5 + 0.35 * gauss(r)]);
+    lab.push(1);
+  }
+  draw();
+}
+
+cv.onclick = e => {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * cv.width / r.width;
+  const y = (e.clientY - r.top) * cv.height / r.height;
+  pts.push([(x - 300) / 100, (200 - y) / 100]);
+  lab.push(cls);
+  mod = null;
+  draw();
+};
+$("c0").onclick = () => { cls = 0; };
+$("c1").onclick = () => { cls = 1; };
+$("sample").onclick = sample;
+$("reset").onclick = reset;
+$("go").onclick = train;
+sample();
+train();
+</script>
+</body>
+</html>

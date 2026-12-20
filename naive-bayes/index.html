@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Naive Bayes</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 12px;color:#111;line-height:1.5}
+canvas{border:1px solid #999;background:#fafafa;display:block;margin:12px 0;max-width:100%}
+button,input,select,textarea{font-size:14px;margin:2px 4px 2px 0}
+pre{background:#f1f5f9;padding:8px;white-space:pre-wrap}
+table{border-collapse:collapse;font-size:13px}
+td,th{border:1px solid #ccc;padding:4px 10px;text-align:center}</style>
+</head>
+<body>
+<h2>Naive Bayes</h2>
+<p>Multinomial naive bayes with add one smoothing, computed in log space. Words not seen in training are ignored.</p>
+<input id="q" value="free money" size="40">
+<button id="go">Classify</button>
+<pre id="out"></pre>
+<p>Training data</p>
+<table id="tab"></table>
+<script>
+const $ = id => document.getElementById(id);
+const data = [
+  ["win money now", "spam"],
+  ["claim your free prize", "spam"],
+  ["free offer limited time", "spam"],
+  ["win a free gift", "spam"],
+  ["meeting scheduled today", "ham"],
+  ["lets discuss the project", "ham"],
+  ["are you coming today", "ham"],
+  ["project meeting tomorrow", "ham"]
+];
+
+function tok(s) {
+  return s.toLowerCase().match(/\w+/g) || [];
+}
+
+function fit(data) {
+  const n = {};
+  const w = {};
+  const t = {};
+  const v = new Set();
+  for (const [s, c] of data) {
+    n[c] = (n[c] || 0) + 1;
+    w[c] = w[c] || {};
+    t[c] = t[c] || 0;
+    for (const a of tok(s)) {
+      w[c][a] = (w[c][a] || 0) + 1;
+      t[c]++;
+      v.add(a);
+    }
+  }
+  return {n: n, w: w, t: t, v: v};
+}
+
+function predict(m, s) {
+  const t = tok(s).filter(a => m.v.has(a));
+  const total = Object.values(m.n).reduce((a, c) => a + c, 0);
+  const sc = {};
+  for (const c in m.n) {
+    sc[c] = Math.log(m.n[c] / total);
+    for (const a of t) sc[c] += Math.log(((m.w[c][a] || 0) + 1) / (m.t[c] + m.v.size));
+  }
+  const top = Math.max(...Object.values(sc));
+  const e = {};
+  let z = 0;
+  for (const c in sc) {
+    e[c] = Math.exp(sc[c] - top);
+    z += e[c];
+  }
+  const p = {};
+  let best = null;
+  for (const c in e) {
+    p[c] = e[c] / z;
+    if (best === null || p[c] > p[best]) best = c;
+  }
+  return {label: best, p: p};
+}
+
+const mod = fit(data);
+
+function run() {
+  const r = predict(mod, $("q").value);
+  $("out").textContent = "prediction = " + r.label + "\n" +
+    Object.keys(r.p).map(c => c + " = " + (r.p[c] * 100).toFixed(2) + "%").join("\n");
+}
+
+$("tab").innerHTML = data.map(r => "<tr><td>" + r[0] + "</td><td>" + r[1] + "</td></tr>").join("");
+$("go").onclick = run;
+$("q").oninput = run;
+run();
+</script>
+</body>
+</html>
