@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>K Nearest Neighbours</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 12px;color:#111;line-height:1.5}
+canvas{border:1px solid #999;background:#fafafa;display:block;margin:12px 0;max-width:100%}
+button,input,select,textarea{font-size:14px;margin:2px 4px 2px 0}
+pre{background:#f1f5f9;padding:8px;white-space:pre-wrap}
+table{border-collapse:collapse;font-size:13px}
+td,th{border:1px solid #ccc;padding:4px 10px;text-align:center}</style>
+</head>
+<body>
+<h2>K Nearest Neighbours</h2>
+<p>Click the plot to classify a point by majority vote of its k nearest neighbours. A tied vote goes to the class of the nearest tied neighbour.</p>
+<label>k <input id="k" type="number" value="3" min="1" max="10"></label>
+<label>metric <select id="metric"><option>euclidean</option><option>manhattan</option></select></label>
+<canvas id="c" width="500" height="500"></canvas>
+<pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $("c");
+const g = cv.getContext("2d");
+const pad = 30;
+const data = [
+  [1.2, 1.5, "a"], [2.0, 2.4, "a"], [3.0, 1.2, "a"], [2.5, 3.2, "a"],
+  [7.0, 7.5, "b"], [8.2, 6.8, "b"], [6.5, 8.5, "b"], [8.5, 8.4, "b"],
+  [5.5, 3.0, "b"], [6.2, 2.0, "b"]
+];
+let q = [5, 5];
+let nb = [];
+let pred = null;
+
+function dist(p, q, m) {
+  const dx = Math.abs(p[0] - q[0]);
+  const dy = Math.abs(p[1] - q[1]);
+  return m === "manhattan" ? dx + dy : Math.sqrt(dx * dx + dy * dy);
+}
+
+function predict(data, q, k, m) {
+  if (m !== "euclidean" && m !== "manhattan") throw new Error("unknown metric");
+  if (!Number.isInteger(k) || k < 1 || k > data.length) throw new Error("k must be an integer from 1 to " + data.length);
+  const r = data.map(p => ({d: dist(p, q, m), p: p})).sort((a, c) => a.d - c.d).slice(0, k);
+  const v = {};
+  for (const a of r) v[a.p[2]] = (v[a.p[2]] || 0) + 1;
+  const top = Math.max(...Object.values(v));
+  const hit = r.find(a => v[a.p[2]] === top);
+  return {label: hit.p[2], votes: v, nb: r.map(a => a.p)};
+}
+
+const px = x => pad + x / 10 * (cv.width - 2 * pad);
+const py = y => cv.height - pad - y / 10 * (cv.height - 2 * pad);
+const col = c => c === "a" ? "#2563eb" : "#dc2626";
+
+function draw() {
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = "#888";
+  g.beginPath();
+  g.moveTo(pad, pad);
+  g.lineTo(pad, cv.height - pad);
+  g.lineTo(cv.width - pad, cv.height - pad);
+  g.stroke();
+  if (pred) {
+    g.strokeStyle = "#16a34a";
+    for (const p of nb) {
+      g.beginPath();
+      g.moveTo(px(q[0]), py(q[1]));
+      g.lineTo(px(p[0]), py(p[1]));
+      g.stroke();
+    }
+  }
+  for (const p of data) {
+    g.fillStyle = col(p[2]);
+    g.beginPath();
+    g.arc(px(p[0]), py(p[1]), 7, 0, 2 * Math.PI);
+    g.fill();
+  }
+  if (pred) {
+    g.fillStyle = col(pred);
+    g.strokeStyle = "#000";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(px(q[0]), py(q[1]), 9, 0, 2 * Math.PI);
+    g.fill();
+    g.stroke();
+    g.lineWidth = 1;
+  }
+}
+
+function run() {
+  try {
+    const r = predict(data, q, Number($("k").value), $("metric").value);
+    pred = r.label;
+    nb = r.nb;
+    $("out").textContent = "query = (" + q[0].toFixed(2) + ", " + q[1].toFixed(2) + ")\nprediction = " + r.label + "\nvotes = " + JSON.stringify(r.votes);
+  } catch (e) {
+    pred = null;
+    $("out").textContent = "error: " + e.message;
+  }
+  draw();
+}
+
+cv.onclick = e => {
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX - r.left) * cv.width / r.width;
+  const y = (e.clientY - r.top) * cv.height / r.height;
+  const cl = v => Math.max(0, Math.min(10, v));
+  q = [cl((x - pad) / (cv.width - 2 * pad) * 10), cl((cv.height - pad - y) / (cv.height - 2 * pad) * 10)];
+  run();
+};
+$("k").oninput = run;
+$("metric").onchange = run;
+run();
+</script>
+</body>
+</html>

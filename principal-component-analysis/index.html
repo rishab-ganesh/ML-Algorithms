@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Principal Component Analysis</title>
+<style>body{font-family:sans-serif;max-width:640px;margin:24px auto;padding:0 12px;color:#111;line-height:1.5}
+canvas{border:1px solid #999;background:#fafafa;display:block;margin:12px 0;max-width:100%}
+button,input,select,textarea{font-size:14px;margin:2px 4px 2px 0}
+pre{background:#f1f5f9;padding:8px;white-space:pre-wrap}
+table{border-collapse:collapse;font-size:13px}
+td,th{border:1px solid #ccc;padding:4px 10px;text-align:center}</style>
+</head>
+<body>
+<h2>Principal Component Analysis</h2>
+<p>Center the data, take the eigenvectors of the covariance matrix, and project onto the largest ones.</p>
+<label>components <select id="n"><option>1</option><option selected>2</option></select></label>
+<button id="go">Run</button>
+<canvas id="c" width="500" height="500"></canvas>
+<pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $("c");
+const g = cv.getContext("2d");
+
+function rng(s) {
+  return function () {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function gauss(r) {
+  return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+}
+
+function sample() {
+  const r = rng(42);
+  const x = [];
+  for (let i = 0; i < 100; i++) {
+    const a = gauss(r);
+    x.push([a, 0.8 * a + 0.3 * gauss(r)]);
+  }
+  return x;
+}
+
+function pca(x, n) {
+  if (!Number.isInteger(n) || n < 1 || n > 2) throw new Error("components must be 1 or 2");
+  const k = x.length;
+  const mu = [0, 1].map(j => x.reduce((s, p) => s + p[j], 0) / k);
+  const z = x.map(p => [p[0] - mu[0], p[1] - mu[1]]);
+  let a = 0;
+  let b = 0;
+  let d = 0;
+  for (const p of z) {
+    a += p[0] * p[0];
+    b += p[0] * p[1];
+    d += p[1] * p[1];
+  }
+  a /= k - 1;
+  b /= k - 1;
+  d /= k - 1;
+  const h = (a + d) / 2;
+  const s = Math.sqrt(((a - d) / 2) ** 2 + b * b);
+  let e = b !== 0 ? [h + s - d, b] : a >= d ? [1, 0] : [0, 1];
+  const len = Math.hypot(e[0], e[1]);
+  e = [e[0] / len, e[1] / len];
+  const comp = [e, [-e[1], e[0]]].slice(0, n).map(c => (Math.abs(c[0]) >= Math.abs(c[1]) ? c[0] : c[1]) < 0 ? [-c[0], -c[1]] : c);
+  const val = [h + s, h - s];
+  return {
+    mu: mu,
+    z: z,
+    comp: comp,
+    val: val,
+    proj: z.map(p => comp.map(c => p[0] * c[0] + p[1] * c[1])),
+    ratio: val.slice(0, n).map(v => v / (val[0] + val[1]))
+  };
+}
+
+const x = sample();
+
+function draw(m) {
+  const px = v => 250 + v * 80;
+  const py = v => 250 - v * 80;
+  g.clearRect(0, 0, 500, 500);
+  g.strokeStyle = "#ddd";
+  g.beginPath();
+  g.moveTo(0, 250);
+  g.lineTo(500, 250);
+  g.moveTo(250, 0);
+  g.lineTo(250, 500);
+  g.stroke();
+  if (m.comp.length === 1) {
+    const c = m.comp[0];
+    g.strokeStyle = "#ccc";
+    x.forEach((p, i) => {
+      const t = m.proj[i][0];
+      g.beginPath();
+      g.moveTo(px(p[0]), py(p[1]));
+      g.lineTo(px(m.mu[0] + t * c[0]), py(m.mu[1] + t * c[1]));
+      g.stroke();
+    });
+    g.fillStyle = "#dc2626";
+    m.proj.forEach(q => {
+      g.beginPath();
+      g.arc(px(m.mu[0] + q[0] * c[0]), py(m.mu[1] + q[0] * c[1]), 3, 0, 2 * Math.PI);
+      g.fill();
+    });
+  }
+  g.fillStyle = "#2563eb";
+  for (const p of x) {
+    g.beginPath();
+    g.arc(px(p[0]), py(p[1]), 3, 0, 2 * Math.PI);
+    g.fill();
+  }
+  g.lineWidth = 2;
+  m.comp.forEach((c, i) => {
+    const r = 2 * Math.sqrt(m.val[i]);
+    g.strokeStyle = i === 0 ? "#000" : "#16a34a";
+    g.beginPath();
+    g.moveTo(px(m.mu[0] - r * c[0]), py(m.mu[1] - r * c[1]));
+    g.lineTo(px(m.mu[0] + r * c[0]), py(m.mu[1] + r * c[1]));
+    g.stroke();
+  });
+  g.lineWidth = 1;
+}
+
+function run() {
+  try {
+    const m = pca(x, Number($("n").value));
+    const f = v => v.toFixed(4);
+    $("out").textContent =
+      "mean = [" + m.mu.map(f).join(", ") + "]\n" +
+      "components (rows) =\n" + m.comp.map(c => "  [" + c.map(f).join(", ") + "]").join("\n") + "\n" +
+      "variance ratio = [" + m.ratio.map(f).join(", ") + "]\n" +
+      "first projection = [" + m.proj[0].map(f).join(", ") + "]";
+    draw(m);
+  } catch (e) {
+    $("out").textContent = "error: " + e.message;
+  }
+}
+
+$("go").onclick = run;
+$("n").onchange = run;
+run();
+</script>
+</body>
+</html>
