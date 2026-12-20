@@ -11,6 +11,8 @@ decision-tree
 support-vector-machine
 principal-component-analysis
 
+![screenshots](screenshots.png)
+
 To run one, install numpy and run for example: python decision-tree/engine.py
 
 To run the tests: pip install pytest, then pytest
